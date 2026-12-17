@@ -1,0 +1,11 @@
+{
+  "transport": "tcp",
+  "port": 7077,
+  "message": {
+    "from": "core|memory|launcher|commands|windows|graphics|engine|actions|download",
+    "to":   "core|memory|launcher|commands|windows|graphics|engine|actions|download",
+    "op":   "string",
+    "payload": {}
+  },
+  "reply": { "ok": "bool", "data": {}, "error": "string|null" }
+}

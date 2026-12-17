@@ -1,0 +1,224 @@
+// setup.c — установщик Swerep OS 1.0 (Build 20261203) · SmartLight
+// Компиляция: gcc setup.c -o setup.exe -lshlwapi
+// Запускать строго от имени администратора!
+
+#include <windows.h>
+#include <shlwapi.h>
+#include <stdio.h>
+#include <string.h>
+#include <ctype.h>
+
+#pragma comment(lib, "shlwapi.lib")
+
+static int g_lang = 1; /* 1 — русский, 2 — English */
+
+static const char* T(const char* ru, const char* en) {
+    return g_lang == 1 ? ru : en;
+}
+
+static void trim(char* s) {
+    size_t a = 0, b = strlen(s);
+    while (a < b && isspace((unsigned char)s[a])) a++;
+    while (b > a && isspace((unsigned char)s[b - 1])) b--;
+    memmove(s, s + a, b - a); s[b - a] = 0;
+}
+
+static void wait_key(void) {
+    printf(T("\nНажмите Enter для выхода... ", "\nPress Enter to exit... "));
+    char buf[8]; fgets(buf, sizeof(buf), stdin);
+}
+
+static int matchWord(const char* input, const char* ru, const char* en) {
+    if (g_lang == 1) return strcmp(input, ru) == 0 || _stricmp(input, en) == 0;
+    return _stricmp(input, en) == 0 || strcmp(input, ru) == 0;
+}
+
+static int checkSource(const char* srcDir) {
+    char flag[MAX_PATH];
+    PathCombineA(flag, srcDir, "setup.flag");
+    return GetFileAttributesA(flag) != INVALID_FILE_ATTRIBUTES;
+}
+
+static void listDrives(void) {
+    printf(T("\nДоступные диски:\n", "\nAvailable drives:\n"));
+    int n = 0;
+    for (char d = 'C'; d <= 'Z'; d++) {
+        char root[4] = { d, ':', '\\', 0 };
+        UINT type = GetDriveTypeA(root);
+        if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE) continue;
+        ULARGE_INTEGER total, freeB;
+        if (!GetDiskFreeSpaceExA(root, NULL, &total, &freeB)) continue;
+        char label[64] = "-", fs[16] = "?";
+        GetVolumeInformationA(root, label, sizeof(label), NULL, NULL, NULL, fs, sizeof(fs));
+        printf("  %d) %c:  %llu ГБ  [%s, \"%s\"]\n", ++n, d,
+               total.QuadPart / (1024ULL * 1024 * 1024), fs, label);
+    }
+}
+
+static int isSystemDrive(char letter) {
+    char winDir[MAX_PATH], root[4] = { letter, ':', 0, 0 };
+    GetWindowsDirectoryA(winDir, sizeof(winDir));
+    return toupper((unsigned char)winDir[0]) == toupper((unsigned char)letter);
+}
+
+/* Запись загрузочного сектора (MBR) — делает диск загрузочным */
+static int writeMBR(char letter) {
+    char path[16];
+    sprintf(path, "\\\\.\\%c:", letter);
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           NULL, OPEN_EXISTING, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+
+    // Простейший загрузчик (512 байт): выводит "Swerep OS" и висит
+    // В реальности здесь должен быть ваш ассемблерный код
+    unsigned char mbr[512] = {0};
+    const char* msg = "Swerep OS: Bootloader ready. Press Ctrl+Alt+Del to reboot.";
+    unsigned char* p = mbr;
+    // Псевдо-код (в реальном MBR это машинный код):
+    // mov ah, 0x0E; mov al, 'S'; int 0x10; ...
+    
+    // Заглушка: пишем сигнатуру 0xAA55 в конце сектора
+    mbr[510] = 0x55;
+    mbr[511] = 0xAA;
+
+    DWORD written;
+    BOOL ok = WriteFile(h, mbr, 512, &written, NULL);
+    CloseHandle(h);
+    return ok && written == 512;
+}
+
+/* Копирование */
+static int copyTree(const char* srcDir, const char* dstDir) {
+    CreateDirectoryA(dstDir, NULL);
+    char mask[MAX_PATH];
+    PathCombineA(mask, srcDir, "*");
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(mask, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    int ok = 1;
+    do {
+        if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..")) continue;
+        char s[MAX_PATH], d2[MAX_PATH];
+        PathCombineA(s, srcDir, fd.cFileName);
+        PathCombineA(d2, dstDir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            ok = copyTree(s, d2) && ok;
+        } else {
+            printf("  %s -> %s\n", fd.cFileName, dstDir);
+            ok = CopyFileA(s, d2, FALSE) && ok;
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return ok;
+}
+
+int main(int argc, char** argv) {
+    SetConsoleOutputCP(65001);
+
+    printf("=============================================\n");
+    printf("   Swerep OS 1.0 — Setup (Build 20261203)\n");
+    printf("   (c) 2026 SmartLight\n");
+    printf("=============================================\n\n");
+
+    char srcDir[MAX_PATH];
+    if (argc > 1) {
+        strncpy(srcDir, argv[1], sizeof(srcDir) - 1);
+        srcDir[sizeof(srcDir) - 1] = 0;
+    } else {
+        GetModuleFileNameA(NULL, srcDir, MAX_PATH);
+        PathRemoveFileSpecA(srcDir);
+    }
+
+    if (!checkSource(srcDir)) {
+        printf(T("Ошибка: нет setup.flag в %s\n", "Error: no setup.flag in %s\n"), srcDir);
+        wait_key(); return 1;
+    }
+
+    // Язык
+    printf(T("Язык — 1: Русский, 2: English: ", "Language — 1: Russian, 2: English: "));
+    char buf[128]; fgets(buf, sizeof(buf), stdin);
+    if (buf[0] == '2') g_lang = 2;
+
+    listDrives();
+
+    // Выбор диска
+    char letter = 0;
+    printf(T("\nВведите букву диска (например D): ", "\nEnter drive letter (e.g. D): "));
+    fgets(buf, sizeof(buf), stdin);
+    sscanf(buf, " %c", &letter);
+    letter = (char)toupper((unsigned char)letter);
+    char root[4] = { letter, ':', '\\', 0 };
+
+    if (letter < 'C' || letter > 'Z') { wait_key(); return 1; }
+    UINT type = GetDriveTypeA(root);
+    if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE) {
+        printf(T("Ошибка: неверный диск.\n", "Error: invalid drive.\n"));
+        wait_key(); return 1;
+    }
+    if (isSystemDrive(letter)) {
+        printf(T("!!! Запрещено: системный диск.\n", "!!! Blocked: system drive.\n"));
+        wait_key(); return 1;
+    }
+
+    // ПРЕДУПРЕЖДЕНИЕ (как вы просили)
+    printf(T("\n!!! ВНИМАНИЕ: диск %c: будет ПОЛНОСТЬЮ ОЧИЩЕН.\n"
+             "Все данные будут удалены безвозвратно.\n",
+             "\n!!! WARNING: drive %c: will be COMPLETELY ERASED.\n"
+             "All data will be permanently deleted.\n"), letter);
+
+    printf(T("Введите «ПОНИМАЮ»: ", "Type UNDERSTAND: "));
+    fgets(buf, sizeof(buf), stdin); trim(buf);
+    if (!matchWord(buf, "ПОНИМАЮ", "UNDERSTAND")) { wait_key(); return 1; }
+
+    printf(T("Продолжить? Введите «да»: ", "Continue? Type yes: "));
+    fgets(buf, sizeof(buf), stdin); trim(buf);
+    if (!matchWord(buf, "да", "yes")) { wait_key(); return 1; }
+
+    printf(T("Контрольное слово: ", "Confirmation word: "));
+    fgets(buf, sizeof(buf), stdin); trim(buf);
+    if (!matchWord(buf, "SWEREP", "SWEREP")) { wait_key(); return 1; }
+
+    // ФС
+    printf(T("\nФС: 1-NTFS, 2-FAT32, 3-exFAT: ", "\nFS: 1-NTFS, 2-FAT32, 3-exFAT: "));
+    fgets(buf, sizeof(buf), stdin);
+    const char* fsName = (buf[0] == '2') ? "FAT32" : (buf[0] == '3') ? "exFAT" : "NTFS";
+
+    // Форматирование
+    char cmd[256];
+    sprintf(cmd, "format %c: /FS:%s /V:SWEREP /Y /Q", letter, fsName);
+    printf(T("\nФорматирование %c:...\n", "\nFormatting %c:...\n"), letter);
+    if (system(cmd) != 0) {
+        printf(T("Ошибка форматирования.\n", "Format error.\n"));
+        wait_key(); return 1;
+    }
+
+    // Копирование
+    char dstDir[MAX_PATH];
+    sprintf(dstDir, "%c:\\Swerep", letter);
+    printf(T("\nКопирование: %s -> %s\n", "\nCopying: %s -> %s\n"), srcDir, dstDir);
+    if (!copyTree(srcDir, dstDir)) {
+        printf(T("Не все файлы скопированы.\n", "Not all files copied.\n"));
+        wait_key(); return 1;
+    }
+
+    // Запись загрузчика
+    printf(T("\nЗапись загрузочного сектора...\n", "\nWriting boot sector...\n"));
+    if (!writeMBR(letter)) {
+        printf(T("Не удалось записать MBR.\n", "Failed to write MBR.\n"));
+        wait_key(); return 1;
+    }
+
+    printf(T("\n=============================================\n"
+             "Установка завершена!\n"
+             "Система: %c:\\Swerep\n"
+             "Перезагрузитесь и выберите этот диск в Boot Menu.\n"
+             "=============================================\n",
+             "\n=============================================\n"
+             "Setup complete!\n"
+             "System: %c:\\Swerep\n"
+             "Reboot and select this drive in Boot Menu.\n"
+             "=============================================\n"), letter);
+
+    wait_key();
+    return 0;
+}

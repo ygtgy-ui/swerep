@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Swerep OS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Экран входа -->
+  <div id="login-screen">
+    <div class="login-panel">
+      <h1>Swerep OS</h1>
+      <input type="text" id="login-user" placeholder="Имя пользователя" value="Admin">
+      <input type="password" id="login-pin" placeholder="PIN-код" value="1234">
+      <button id="login-btn">Войти</button>
+    </div>
+  </div>
+
+  <!-- Рабочий стол -->
+  <div id="desktop-screen">
+    <div id="topbar">
+      <button id="start-btn">Пуск</button>
+      <div id="clock"></div>
+    </div>
+
+    <div id="start-menu">
+      <div class="start-item" data-app="notepad"><span class="icon">📝</span> Блокнот</div>
+      <div class="start-item" data-app="files"><span class="icon">📁</span> Файлы</div>
+      <div class="start-item" data-app="calculator"><span class="icon">🧮</span> Калькулятор</div>
+      <div class="start-item" data-app="settings"><span class="icon">⚙️</span> Настройки</div>
+      <div class="start-item" data-app="terminal"><span class="icon">💻</span> Терминал</div>
+      <div class="start-item" data-app="store"><span class="icon">🛒</span> Магазин</div>
+      <div class="start-item" data-app="recycle"><span class="icon">🗑️</span> Корзина</div>
+      <div class="start-item" data-app="browser"><span class="icon">🌐</span> Браузер</div>
+      <button id="power-btn">Выключить</button>
+    </div>
+
+    <div id="desktop-icons"></div>
+    <div id="windows-container"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
